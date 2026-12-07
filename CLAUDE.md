@@ -44,6 +44,7 @@ The game's ROMs, disk image and code are copyrighted. This repo is public.
 | Window, menu, pacing, input | `frontend.c`, `osd.c/h`, `config.c/h`, `training.c/h` |
 | Video, OpenGL, libretro shader presets | `video.c/h`, `shaders.c/h`, `gl_funcs.h` |
 | Game-setting tweaks, e.g. CPU difficulty | `adjust.c/h` |
+| External-tool bridge: BizHawk's mcp-bizhawk protocol over TCP (`--socket_ip`/`--socket_port`), memory, buttons, frames, states; its JSON | `bridge.c/h`, `json.c/h` |
 | Icon (drawn in code) and PNG writer | `icon.c/h`, `png.c/h`, `ki2.rc` |
 | Program entry, CLI, `data_dir()`/`base_dir()`/`find_data()` | `main.c` |
 | Started by a launcher with a game's path: which game, MAME zips unpacked into `cache/roms/` (miniz from libchdr's deps), the folders `find_data()` looks in first | `launch.c/h` |

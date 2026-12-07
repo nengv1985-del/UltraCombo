@@ -36,6 +36,7 @@
 #include "launch.h"
 #include "picker.h"
 #include "version.h"
+#include "bridge.h"
 
 #define CPU_HZ        100000000
 #define LINES         261
@@ -549,6 +550,9 @@ static void usage(void)
         "  --net-host PORT / --net-join HOST:PORT\n"
         "                  headless netplay test: play this side of --script until frame N\n"
         "  --net-delay N, --net-fps F, --net-sim LATENCY:JITTER:LOSS%%  (testing)\n"
+        "  --socket_ip IP --socket_port PORT  (or --socket_ip=IP ...) connect to an\n"
+        "                  external tool such as mcp-bizhawk (default 127.0.0.1:8766), so\n"
+        "                  it can read and write memory, press buttons and step frames\n"
         "Settings, key bindings and hotkeys are in %s.ini beside the executable\n"
         "(written with defaults on first run). See README.md.\n",
         game.title, game.id, game.versions[0].rom, game.chd, game.sound_roms[0], game.id, game.id);
@@ -589,7 +593,7 @@ static int option_values(const char *a, const char *next)
         "--rom", "--game-version", "--game", "--disk", "--settings", "--write-raw", "--sound", "--headless",
         "--data-dir", "--set",
         "--shot-every", "--script", "--trace-from", "--load", "--rewind-test", "--runahead", "--join",
-        "--net-host", "--net-join", "--net-delay", "--net-fps", "--net-sim", NULL,
+        "--net-host", "--net-join", "--net-delay", "--net-fps", "--net-sim", "--socket_ip", "--socket_port", NULL,
     };
     for (int i = 0; one[i]; i++) if (!strcmp(a, one[i])) return 1;
     if (!strcmp(a, "--save-at") || !strcmp(a, "--dis")) return 2;
@@ -779,6 +783,10 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--host")) { extern const char *opt_net_host; opt_net_host = (i + 1 < argc && argv[i + 1][0] != '-') ? argv[++i] : ""; }
         else if (!strcmp(argv[i], "--recomp") && i + 3 < argc) { recomp_args = &argv[i + 1]; i += 3; }
         else if (!strcmp(argv[i], "--test-shaders")) { extern bool opt_test_shaders; opt_test_shaders = true; }
+        else if (!strcmp(argv[i], "--socket_ip") && i + 1 < argc) opt_socket_ip = argv[++i];
+        else if (!strncmp(argv[i], "--socket_ip=", 12)) opt_socket_ip = argv[i] + 12;
+        else if (!strcmp(argv[i], "--socket_port") && i + 1 < argc) opt_socket_port = atoi(argv[++i]);
+        else if (!strncmp(argv[i], "--socket_port=", 14)) opt_socket_port = atoi(argv[i] + 14);
         else if (!strcmp(argv[i], "--join") && i + 1 < argc) { extern const char *opt_net_join; opt_net_join = argv[++i]; }
         else if (!strcmp(argv[i], "--net-host") && i + 1 < argc) net_host = argv[++i];
         else if (!strcmp(argv[i], "--net-join") && i + 1 < argc) net_join = argv[++i];

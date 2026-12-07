@@ -18,6 +18,7 @@
 #include "launch.h"
 #include "icon.h"
 #include "adjust.h"
+#include "bridge.h"
 #include "rec_build.h"
 #include "rec.h"
 #include "game.h"
@@ -627,6 +628,17 @@ static void save_state(void)
     else osd_message("Could not save state %d", slot());
 }
 
+// Load a state file and settle the frontend around it (also the bridge's load_state).
+static bool load_state_from(const char *path)
+{
+    if (!state_load_file(path)) return false;
+    hw.instant_disk = cfg.disk_speed == 1;      // a preference, not part of the moment saved
+    ac.active = false;
+    if (frame_count < (uint64_t)cfg.boot_skip_frames) frame_count = (uint64_t)cfg.boot_skip_frames;
+    stop_audio();
+    return true;
+}
+
 static void load_state(void)
 {
     char path[4200];
@@ -634,11 +646,7 @@ static void load_state(void)
     FILE *f = fopen(path, "rb");
     if (!f) { osd_message("State %d is empty", slot()); return; }
     fclose(f);
-    if (!state_load_file(path)) { osd_message("State %d is from another version", slot()); return; }
-    hw.instant_disk = cfg.disk_speed == 1;      // a preference, not part of the moment saved
-    ac.active = false;
-    if (frame_count < (uint64_t)cfg.boot_skip_frames) frame_count = (uint64_t)cfg.boot_skip_frames;
-    stop_audio();
+    if (!load_state_from(path)) { osd_message("State %d is from another version", slot()); return; }
     osd_message("Loaded state %d", slot());
 }
 
@@ -1467,6 +1475,7 @@ static void emulate_frame(void)
     uint32_t held[2];
     read_players(held);
     training_inputs(held);
+    bridge_frame_inputs(held);
     auto_coin(held);
     record_inputs(held);
     set_ports(held);
@@ -1474,6 +1483,7 @@ static void emulate_frame(void)
     run_frame();
     state_checkpoint();
     frame_count++;
+    bridge_frame_done();
     rumble_check();
     perf_emu(t0);
     last_emu_ms = (SDL_GetPerformanceCounter() - t0) * 1000.0 / SDL_GetPerformanceFrequency();
@@ -1528,6 +1538,14 @@ static uint16_t netplay_input(void)
     auto_coin(h);
     return (uint16_t)(h[me] & 0x0fff);
 }
+
+/* ---------------------------------------------------------------- */
+/* External-tool bridge (bridge.c)                                  */
+/* ---------------------------------------------------------------- */
+
+static bool bridge_is_paused(void) { return paused; }
+static void bridge_set_paused(bool on) { paused = on; step_once = false; if (on) stop_audio(); }
+static void bridge_reset(void) { hard_reset(); osd_message("Reset"); }
 
 const char *opt_net_host, *opt_net_join;     // from the command line
 bool opt_test_shaders;
@@ -1659,6 +1677,9 @@ int frontend_main(void)
     boot_difficulty = adjust_difficulty();
     apply_shader();
     netplay_set_callbacks(np_run, np_reset);
+    if (opt_socket_ip || opt_socket_port)
+        bridge_start(opt_socket_ip, opt_socket_port, &(bridge_hooks_t){
+            bridge_is_paused, bridge_set_paused, bridge_reset, load_state_from, netplay_active });
     if (opt_net_host) {
         int port = *opt_net_host ? atoi(opt_net_host) : cfg.net_port;
         if (netplay_host(port, cfg.net_delay)) osd_message("Hosting on port %d: waiting for a player", port);
@@ -1671,6 +1692,7 @@ int frontend_main(void)
     uint64_t freq = SDL_GetPerformanceFrequency();
     uint64_t next = SDL_GetPerformanceCounter();
     while (handle_events()) {
+        bridge_poll();
         const char *nerr = netplay_take_error();
         if (nerr) osd_message("%s", nerr);
         if (netplay_running()) {
@@ -1696,7 +1718,16 @@ int frontend_main(void)
         bool fast = key_held(HK_FAST) || pad_held(cfg.pad_fast) || booting;
         bool rewinding = cfg.rewind && (key_held(HK_REWIND) || pad_held(cfg.pad_rewind));
 
-        if (menu_open || (paused && !step_once) || (!focused && cfg.pause_unfocused)) {
+        // a tool driving the game usually has the focus, so it doesn't pause the game
+        bool unfocused_pause = !focused && cfg.pause_unfocused && !bridge_enabled();
+        if (bridge_busy() && !menu_open && (paused || unfocused_pause)) {
+            // the bridge asked for frames while paused: run them, as Step does
+            emulate_frame();
+            pump_audio(true, 1);
+            present("PAUSED");
+            continue;
+        }
+        if (menu_open || (paused && !step_once) || unfocused_pause) {
             present(menu_open ? NULL : "PAUSED");
             if (!vsync) SDL_Delay(16);
             next = SDL_GetPerformanceCounter();
@@ -1794,6 +1825,7 @@ int frontend_main(void)
     cfg.fullscreen = fullscreen;
     cfg.volume = volume;
     config_save();
+    bridge_stop();
     video_close();
     SDL_Quit();
     return 0;

@@ -380,6 +380,45 @@ written with comments on first run. They also have video scaling (`fit`,
 `integer`, `stretch`), smoothing, frame pacing, audio latency and the boot
 skip.
 
+## Driving the game from Claude Code (external-tool bridge)
+
+UltraCombo can be driven by an outside program over TCP: read and write the
+game's memory, search it for values, press buttons, step frames, take
+screenshots and save or load states. It speaks the same protocol as
+BizHawk's Lua bridge for [mcp-bizhawk](https://github.com/dmang-dev/mcp-bizhawk),
+so that MCP server works with it unchanged, and through it Claude Code (or
+any MCP client) can explore and mod the game.
+
+1. Register the MCP server with Claude Code (needs Node.js):
+
+       claude mcp add bizhawk -- npx -y mcp-bizhawk
+
+   It listens on 127.0.0.1:8766 while Claude Code runs.
+2. Start the game pointed at it, with BizHawk's flags:
+
+       ./ultracombo --socket_ip=127.0.0.1 --socket_port=8766
+
+   No Lua script is needed: the bridge is built in. It reconnects by itself
+   if the server starts later or restarts; "Bridge connected" shows on screen.
+3. In Claude Code, try `bizhawk_ping` and `bizhawk_get_info`.
+
+What the tools see here:
+
+| | |
+|---|---|
+| Memory domains | `RAM2` (default: the game's code and variables, 8 MB at physical 0x08000000), `RAM0` (512 KB, holds the framebuffers), `ROM` (boot ROM, read-only), `System Bus` (physical addresses, or the game's own 0x8.../0xa... ones) |
+| Values | little-endian, as the R4600 runs here |
+| Buttons | `Up Down Left Right Start Coin QP MP FP QK MK FK`; generic names map onto them (`Y X L` punches, `B A R` kicks, `Select` = Coin); `"P2 Left"` or `player: 2` for player 2 |
+| `get_info` | also lists the RAM2 offsets UltraCombo already knows for the game (`ram_map`: credits, health, timer...) |
+| Frames | `frame_advance` and `play_input_sequence` run their frames even while paused, as Step does; buttons from `press_buttons` apply to the next frame only |
+| Screenshots | `play_input_sequence` writes them to `screenshots/bridge/` in the data folder unless given a `screenshot_dir` |
+
+While the bridge is on, the game doesn't pause when its window loses focus
+(the tool's window usually has it). Anything that changes the machine is
+refused during netplay. Writes into the game's code make translated code
+fall back to the interpreter for the changed functions, so code patches take
+effect. The bridge only runs in the windowed program, not with `--headless`.
+
 ## Frame pacing
 
 The games run at 58.96 Hz. With `pacing = auto` a ~60 Hz display is driven
